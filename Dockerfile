@@ -1,13 +1,13 @@
 # Multi-stage build. Node 22 is kept on purpose: Node 20 is end-of-life.
 # --- Stage 1: install production dependencies only ---
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /usr/src/app
 COPY package*.json ./
 # Reproducible install from package-lock.json; dev dependencies are stripped
 RUN npm ci --omit=dev && npm cache clean --force
 
 # --- Stage 2: minimal runtime image ---
-FROM node:22-alpine
+FROM node:26-alpine
 ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
