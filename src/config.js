@@ -37,12 +37,18 @@ function loadConfig(env = process.env) {
     throw new Error(`PORT must be 1-65535, got "${env.PORT}"`);
   }
 
+  const rateLimitPerMinute = Number(env.RATE_LIMIT_PER_MINUTE || 300);
+  if (!Number.isInteger(rateLimitPerMinute) || rateLimitPerMinute < 1) {
+    throw new Error(`RATE_LIMIT_PER_MINUTE must be a positive integer, got "${env.RATE_LIMIT_PER_MINUTE}"`);
+  }
+
   const region = env.AWS_REGION || env.AWS_DEFAULT_REGION || 'us-east-2';
 
   return {
     port,
     nodeEnv: env.NODE_ENV || 'development',
     logLevel: env.LOG_LEVEL || 'info',
+    rateLimitPerMinute,
     awsRegion: region,
     scanRegions: list(env, 'SCAN_REGIONS', [region]),
     scanIntervalCron: (env.SCAN_INTERVAL_CRON || '0 * * * *').trim(),

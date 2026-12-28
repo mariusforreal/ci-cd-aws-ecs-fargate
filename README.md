@@ -138,6 +138,7 @@ All settings are environment variables. Invalid values stop the service at start
 | `NOTIFY_WEBHOOK_URL` | none | Slack or Teams incoming webhook. Empty disables alerts |
 | `NOTIFY_FORMAT` | `slack` | `slack` or `teams` |
 | `NOTIFY_MIN_SEVERITY` | `HIGH` | Lowest severity to alert on |
+| `RATE_LIMIT_PER_MINUTE` | `300` | Requests per client IP per minute (`/health` is exempt) |
 | `LOG_LEVEL` | `info` | pino log level |
 
 Non-secret values live in `ecs/container-config.json`. The three secrets are SSM SecureString parameters:

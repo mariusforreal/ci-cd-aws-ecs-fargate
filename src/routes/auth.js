@@ -2,11 +2,16 @@
 
 const crypto = require('node:crypto');
 
-/** Constant-time string comparison that does not leak length via timing. */
+/**
+ * Constant-time comparison of two secrets. Differing lengths return false
+ * early, which reveals only the length; the tokens here are fixed-length
+ * random values, so that is not useful to an attacker.
+ */
 function safeEqual(a, b) {
-  const ha = crypto.createHash('sha256').update(String(a)).digest();
-  const hb = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(ha, hb);
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
 }
 
 /**

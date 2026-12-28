@@ -17,6 +17,10 @@ COPY --chown=node:node src ./src
 COPY --chown=node:node public ./public
 COPY --chown=node:node views ./views
 
+# The runtime only needs node. npm and npx (and the packages bundled inside
+# npm, such as tar) are not used here, so removing them shrinks the attack surface.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 # Do not run as root
 USER node
 

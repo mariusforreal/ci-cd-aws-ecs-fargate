@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const path = require('node:path');
 const { healthRouter } = require('./routes/health');
 const { findingsRouter } = require('./routes/findings');
@@ -15,6 +16,8 @@ const ROOT = path.join(__dirname, '..');
 function createApp({ store, scanner, config, logger }) {
   const app = express();
   app.disable('x-powered-by');
+  // One proxy hop (the ALB): use the real client IP, which it appends to X-Forwarded-For
+  app.set('trust proxy', 1);
 
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -28,7 +31,19 @@ function createApp({ store, scanner, config, logger }) {
     next();
   });
 
+  // Registered before the limiter so load balancer health checks are never throttled
   app.use(healthRouter());
+
+  // Per-client limit for everything else (counts are in memory; the service runs one task)
+  app.use(
+    rateLimit({
+      windowMs: 60 * 1000,
+      limit: config.rateLimitPerMinute,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: { error: 'too many requests' },
+    }),
+  );
 
   // One structured line per API request (never headers, so tokens stay out of logs)
   app.use('/api', (req, res, next) => {

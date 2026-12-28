@@ -10,7 +10,7 @@ const { createFinding, SEVERITY, STATUS } = require('./finding');
 const { errorFinding, mapLimit } = require('./util');
 
 const ADMIN_ID = 'IAM-ADMIN-001';
-const MFA_ID = 'IAM-MFA-001';
+const CONSOLE_USER_RULE_ID = 'IAM-MFA-001';
 
 // CIS control IDs are from CIS AWS Foundations v3.0.0; verify against your version.
 const ADMIN_FRAMEWORKS = ['CIS-AWS-3.0:1.16', 'NIST-800-53:AC-6', 'SOC2:CC6.3'];
@@ -124,14 +124,14 @@ async function checkMfa(ctx) {
   try {
     csv = await fetchReport(ctx.clients.iam, sleep);
   } catch (err) {
-    return [errorFinding({ id: MFA_ID, frameworks: MFA_FRAMEWORKS }, 'all-users', 'AWS::IAM::User', err)];
+    return [errorFinding({ id: CONSOLE_USER_RULE_ID, frameworks: MFA_FRAMEWORKS }, 'all-users', 'AWS::IAM::User', err)];
   }
 
   return parseReport(csv)
     .filter((u) => u.user !== '<root_account>' && u.password_enabled === 'true')
     .map((u) => {
       const base = {
-        ruleId: MFA_ID,
+        ruleId: CONSOLE_USER_RULE_ID,
         complianceFramework: MFA_FRAMEWORKS,
         resourceId: u.user,
         resourceType: 'AWS::IAM::User',
