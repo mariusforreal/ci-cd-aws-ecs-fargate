@@ -14,5 +14,16 @@
     { "name": "API_TOKEN", "parameterName": "/ci-cd-demo/api-token" },
     { "name": "WEBHOOK_SHARED_SECRET", "parameterName": "/ci-cd-demo/webhook-secret" },
     { "name": "NOTIFY_WEBHOOK_URL", "parameterName": "/ci-cd-demo/notify-webhook-url" }
+  ],
+  "sidecars": [
+    {
+      "name": "cloudflared",
+      "image": "cloudflare/cloudflared:2026.12.2",
+      "essential": true,
+      "command": ["tunnel", "--no-autoupdate", "run"],
+      "secrets": [
+        { "name": "TUNNEL_TOKEN", "parameterName": "/ci-cd-demo/tunnel-token" }
+      ]
+    }
   ]
 }

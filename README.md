@@ -176,13 +176,38 @@ the task, and the circuit breaker rolls the deployment back. Read the token back
 5. Add the read permissions to `iam-task-role-policy.json`.
 6. Add a test in `test/` that mocks the SDK with `aws-sdk-client-mock`.
 
+## HTTPS with a Cloudflare Tunnel
+
+The ALB is HTTP-only and limited to `allowed_cidrs`. To publish the service over HTTPS without a certificate
+on the ALB, the task runs a `cloudflared` sidecar. It makes an **outbound** connection to Cloudflare, which
+terminates TLS for `compliance.romiandsons.com` and forwards to the app on `localhost:3000`. No inbound
+port is opened, and the ALB restriction stays in place.
+
+1. In Cloudflare **Zero Trust > Networks > Tunnels**, create a tunnel (type *Cloudflared*).
+2. Add a **public hostname**: `compliance.romiandsons.com`, service type `HTTP`, URL `localhost:3000`.
+3. Copy the tunnel token and store it without pasting it anywhere else:
+
+   ```bash
+   aws ssm put-parameter --profile <profile> --region us-east-2 --type SecureString \
+     --name /ci-cd-demo/tunnel-token --value "$(pbpaste)"
+   ```
+
+4. Deploy (merge to `main`). The sidecar is defined in `ecs/container-config.json`, and
+   `ecs/patch-task-definition.sh` adds it to the task definition. **Create the parameter first:** if it is
+   missing, ECS cannot start the task and the circuit breaker rolls the deployment back.
+
+**Put Cloudflare Access in front of it.** The tunnel makes the dashboard reachable from the whole internet.
+The API still needs the bearer token and is rate limited, but add an Access policy (for example your email)
+on `compliance.romiandsons.com`. The EventBridge webhook path needs an exception or a service token, because
+EventBridge cannot log in interactively.
+
 ## Event-driven checks
 
 `POST /api/webhooks/eventbridge` takes a CloudTrail event delivered through EventBridge, with the secret in
 the `X-Webhook-Secret` header. It runs only the rules whose `triggers` include `detail.eventName`.
 
-> **Limitation:** EventBridge API destinations require HTTPS, and this service is HTTP-only. Live delivery needs
-> a domain, an ACM certificate and an HTTPS listener first. Until then the endpoint is usable manually.
+> **Note:** EventBridge API destinations require HTTPS. Use the Cloudflare Tunnel hostname above as the
+> endpoint (`https://compliance.romiandsons.com/api/webhooks/eventbridge`) with the `X-Webhook-Secret` header.
 
 ```bash
 curl -X POST http://<alb>/api/webhooks/eventbridge -H "X-Webhook-Secret: <secret>" \
