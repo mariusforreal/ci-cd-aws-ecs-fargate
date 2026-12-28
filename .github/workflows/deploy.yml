@@ -38,24 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # TEMPORARY: shows the role ARN in use and the non-secret OIDC claims GitHub sends,
-      # to debug "Not authorized to perform sts:AssumeRoleWithWebIdentity". Remove once deploys work.
-      - name: Debug OIDC claims (temporary)
-        env:
-          ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-        run: |
-          echo "AWS_ROLE_ARN variable: [${ROLE_ARN}]"
-          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
-          echo "::add-mask::$TOKEN"
-          python3 - "$TOKEN" <<'PY'
-          import sys, json, base64
-          payload = sys.argv[1].split('.')[1]
-          payload += '=' * (-len(payload) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-          for key in ("iss", "aud", "sub", "repository", "repository_owner", "ref", "environment", "job_workflow_ref"):
-              print(key, "=", claims.get(key))
-          PY
-
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:

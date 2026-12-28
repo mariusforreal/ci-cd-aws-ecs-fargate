@@ -90,6 +90,18 @@ terraform apply tfplan
 If your AWS account already has a GitHub OIDC provider, set `create_github_oidc_provider = false`
 in `terraform.tfvars`, otherwise the apply will fail because only one can exist per account.
 
+Newer GitHub repositories put numeric IDs in the OIDC `sub` claim
+(`repo:<owner>@<owner_id>/<name>@<repo_id>`), and the role's trust policy has to match it exactly.
+Look up both IDs and add them to `terraform.tfvars`:
+
+```bash
+gh api users/<owner> --jq .id              # github_owner_id
+gh api repos/<owner>/<name> --jq .id       # github_repo_id
+```
+
+If the deploy job fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`, a mismatch
+here is the first thing to check.
+
 ### 2. Tell GitHub which role to use
 
 Copy the `github_deploy_role_arn` output and add it in the repository under
