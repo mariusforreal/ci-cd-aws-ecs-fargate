@@ -1,0 +1,18 @@
+{
+  "environment": [
+    { "name": "NODE_ENV", "value": "production" },
+    { "name": "AWS_REGION", "value": "us-east-2" },
+    { "name": "SCAN_REGIONS", "value": "us-east-2" },
+    { "name": "SCAN_INTERVAL_CRON", "value": "0 * * * *" },
+    { "name": "SCAN_ON_START", "value": "true" },
+    { "name": "AUTO_REMEDIATE", "value": "false" },
+    { "name": "REQUIRE_KMS", "value": "false" },
+    { "name": "NOTIFY_FORMAT", "value": "slack" },
+    { "name": "NOTIFY_MIN_SEVERITY", "value": "HIGH" }
+  ],
+  "secrets": [
+    { "name": "API_TOKEN", "parameterName": "/ci-cd-demo/api-token" },
+    { "name": "WEBHOOK_SHARED_SECRET", "parameterName": "/ci-cd-demo/webhook-secret" },
+    { "name": "NOTIFY_WEBHOOK_URL", "parameterName": "/ci-cd-demo/notify-webhook-url" }
+  ]
+}

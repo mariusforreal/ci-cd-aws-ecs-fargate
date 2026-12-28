@@ -48,21 +48,53 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push image
+      - name: Build image
         id: image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           TAG: ${{ github.sha }}
         run: |
           docker build -t "$REGISTRY/$ECR_REPOSITORY:$TAG" .
-          docker push "$REGISTRY/$ECR_REPOSITORY:$TAG"
           echo "image=$REGISTRY/$ECR_REPOSITORY:$TAG" >> "$GITHUB_OUTPUT"
+
+      # Gate: fail the build on CRITICAL CVEs that have a fix, before anything is pushed
+      - name: Scan image with Trivy (blocks on CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.image }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push image
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: docker push "$IMAGE"
 
       - name: Download current task definition
         run: |
           aws ecs describe-task-definition \
             --task-definition "$ECS_SERVICE" \
             --query taskDefinition > task-definition.json
+
+      # Apply env vars and SSM secret references from ecs/container-config.json.
+      # Terraform ignores container_definitions, so this is the one place they are set.
+      - name: Patch task definition with environment and secrets
+        env:
+          ACCOUNT_ID: ${{ steps.ecr.outputs.registry }}
+        run: |
+          ACCOUNT_ID="${ACCOUNT_ID%%.*}"
+          jq --arg acct "$ACCOUNT_ID" --arg region "$AWS_REGION" --arg name "$CONTAINER_NAME" \
+             --slurpfile cfg ecs/container-config.json '
+            .containerDefinitions |= map(
+              if .name == $name then
+                .environment = $cfg[0].environment
+                | .secrets = ($cfg[0].secrets | map({
+                    name: .name,
+                    valueFrom: "arn:aws:ssm:\($region):\($acct):parameter\(.parameterName)"
+                  }))
+              else . end)' task-definition.json > task-definition.patched.json
+          mv task-definition.patched.json task-definition.json
 
       - name: Render task definition with the new image
         id: render

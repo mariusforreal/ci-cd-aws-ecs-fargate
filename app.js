@@ -1,42 +1,54 @@
-const express = require('express');
-const path = require('path');
-const dotenv = require('dotenv');
+'use strict';
 
-dotenv.config();
-const app = express();
-const PORT = process.env.PORT || 3000;
+require('dotenv').config();
 
-app.disable('x-powered-by');
+const { loadConfig } = require('./src/config');
+const { createLogger } = require('./src/logger');
+const { createClients } = require('./src/aws/clients');
+const { loadRules } = require('./src/rules');
+const { FindingsStore } = require('./src/scanner/store');
+const { createScanner } = require('./src/scanner/scanner');
+const { createScheduler } = require('./src/scanner/scheduler');
+const { createNotifier } = require('./src/actions/notifier');
+const { createRemediator } = require('./src/actions/remediation');
+const { createApp } = require('./src/createApp');
 
-// Basic security headers
-app.use((req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.set('X-Frame-Options', 'DENY');
-  next();
-});
+/**
+ * Wire everything together. Exported so tests can build the app with fake
+ * clients and a config of their own.
+ */
+function build(overrides = {}) {
+  const config = overrides.config || loadConfig();
+  const logger = overrides.logger || createLogger(config.logLevel);
+  const clients = overrides.clients || createClients();
+  const store = new FindingsStore();
+  const rules = loadRules(overrides.rules);
+  const notifier = createNotifier({ config, logger });
+  const remediator = createRemediator({ config, logger, clients });
+  const scanner = createScanner({ rules, clients, config, store, notifier, remediator, logger });
+  const scheduler = createScheduler({ scanner, config, logger });
+  const app = createApp({ store, scanner, config, logger });
+  return { app, config, logger, store, scanner, scheduler };
+}
 
-// Middleware to serve static files
-app.use(express.static(path.join(__dirname, 'public')));
+function main() {
+  const { app, config, logger, scheduler } = build();
 
-// Health check endpoint used by the load balancer and ECS
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'ok' });
-});
+  if (!config.apiToken) {
+    logger.warn('API_TOKEN is not set: /api/findings and /api/scan will return 503');
+  }
+  logger.info({ autoRemediate: config.autoRemediate, regions: config.scanRegions }, 'starting');
 
-// Route for homepage
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'views', 'index.html'));
-});
-
-// Start the server only when run directly (so tests can import the app)
-if (require.main === module) {
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚀 Server running on port ${PORT}`);
+  const server = app.listen(config.port, '0.0.0.0', () => {
+    logger.info({ port: config.port }, 'server listening');
+    // Start scanning only after the port is open so /health is green first
+    scheduler.start();
   });
 
   // Graceful shutdown so ECS deployments do not drop requests
   const shutdown = (signal) => {
-    console.log(`${signal} received, shutting down`);
+    logger.info({ signal }, 'shutting down');
+    scheduler.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 10000).unref();
   };
@@ -44,6 +56,10 @@ if (require.main === module) {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-module.exports = app;
+if (require.main === module) {
+  main();
+}
+
+module.exports = { build };
 
 

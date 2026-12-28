@@ -60,10 +60,48 @@ resource "aws_iam_role_policy_attachment" "execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# Role the application itself runs as (no permissions; add some if the app needs AWS access)
+# ECS reads SecureString parameters (API token etc.) with this role at task start.
+# Values are created outside Terraform so they never enter the state file.
+data "aws_caller_identity" "current" {}
+
+resource "aws_iam_role_policy" "execution_ssm" {
+  name = "read-ssm-parameters"
+  role = aws_iam_role.execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ssm:GetParameters"]
+      Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/${var.name}/*"
+    }]
+  })
+}
+
+# Role the application itself runs as. Its policy lives in iam-task-role-policy.json
+# (read-only audit permissions). The remediation statement is only included when
+# allow_remediation_permissions = true.
+locals {
+  task_policy = jsondecode(file("${path.module}/../iam-task-role-policy.json"))
+  task_statements = [
+    for s in local.task_policy.Statement : s
+    if var.allow_remediation_permissions || s.Sid != "RemediateS3EncryptionOnlyWhenEnabled"
+  ]
+}
+
 resource "aws_iam_role" "task" {
   name               = "${var.name}-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+}
+
+resource "aws_iam_role_policy" "task" {
+  name = "compliance-auditor"
+  role = aws_iam_role.task.id
+
+  policy = jsonencode({
+    Version   = local.task_policy.Version
+    Statement = local.task_statements
+  })
 }
 
 # Initial task definition. The GitHub Actions pipeline registers new revisions

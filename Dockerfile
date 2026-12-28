@@ -1,17 +1,25 @@
-# Current Node.js LTS on a small Alpine base (node:18 is end-of-life)
-FROM node:22-alpine
+# Multi-stage build. Node 22 is kept on purpose: Node 20 is end-of-life.
+# --- Stage 1: install production dependencies only ---
+FROM node:22-alpine AS deps
+WORKDIR /usr/src/app
+COPY package*.json ./
+# Reproducible install from package-lock.json; dev dependencies are stripped
+RUN npm ci --omit=dev && npm cache clean --force
 
+# --- Stage 2: minimal runtime image ---
+FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /usr/src/app
 
-# Copy manifests first so the dependency layer is cached
-COPY package*.json ./
+COPY --from=deps --chown=node:node /usr/src/app/node_modules ./node_modules
+COPY --chown=node:node package.json app.js ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node public ./public
+COPY --chown=node:node views ./views
 
-# Reproducible, production-only install from package-lock.json
-RUN npm ci --omit=dev && npm cache clean --force
-
-# Copy the application, owned by the unprivileged "node" user
-COPY --chown=node:node . .
+# The runtime only needs node. npm and npx (and the packages bundled inside
+# npm, such as tar) are not used here, so removing them shrinks the attack surface.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Do not run as root
 USER node

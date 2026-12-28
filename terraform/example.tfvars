@@ -1,3 +1,8 @@
+# Required: your public IP as a /32 (curl -s https://checkip.amazonaws.com)
+allowed_cidrs = ["203.0.113.7/32"]
+# Set to true only if you want AUTO_REMEDIATE=true to be able to enable S3 encryption
+# allow_remediation_permissions = false
+
 # Copy to terraform.tfvars (git-ignored) and adjust, or pass with -var-file=example.tfvars
 aws_profile = "devsecops" # your local AWS CLI profile (an SSO profile is recommended)
 region      = "us-east-2"
