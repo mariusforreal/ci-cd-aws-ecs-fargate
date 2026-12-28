@@ -1,7 +1,7 @@
 variable "region" {
-  description = "AWS region to deploy to"
+  description = "AWS region to deploy to. This account's service control policy only allows workloads in us-east-2."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "aws_profile" {

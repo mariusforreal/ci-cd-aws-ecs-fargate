@@ -70,6 +70,7 @@ docker run --rm -p 3000:3000 ci-cd-demo
 - An AWS account and the AWS CLI configured with a profile (an IAM Identity Center / SSO profile is recommended)
 - Terraform 1.6 or newer
 - This repository pushed to GitHub
+- A region your account allows. The default is `us-east-2`. If your AWS Organization restricts regions with a service control policy, set `region` in `terraform.tfvars` and `AWS_REGION` in `.github/workflows/deploy.yml` to an allowed one.
 
 ```bash
 aws sso login --profile <your-profile>
@@ -124,7 +125,7 @@ cd terraform && terraform destroy
 - **Local Terraform state.** Move it to an S3 backend with locking for team use.
 - **Public subnets without a NAT gateway.** This keeps the demo cheap. Tasks have public IPs but are reachable only through the load balancer. Use private subnets with NAT or VPC endpoints for stricter setups.
 - **Single task, single environment.** There is no staging environment or autoscaling.
-- **Cost.** The load balancer and one small Fargate task cost roughly $20 to $25 a month if left running. Run `terraform destroy` when you are done.
+- **Cost.** Roughly $35 to $40 a month if left running: the load balancer (about $16), one small Fargate task (about $9) and public IPv4 addresses (about $11 for three), plus small log and metric charges. These are estimates, so check the AWS pricing pages and set a budget alert. Run `terraform destroy` when you are done.
 
 ## Credits
 
