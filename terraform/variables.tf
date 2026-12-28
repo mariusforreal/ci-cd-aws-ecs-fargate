@@ -25,6 +25,18 @@ variable "github_repo" {
   }
 }
 
+variable "github_owner_id" {
+  description = "Numeric GitHub owner (user or org) ID. Newer repositories put it in the OIDC sub claim. Find it with: gh api users/<owner> --jq .id"
+  type        = string
+  default     = null
+}
+
+variable "github_repo_id" {
+  description = "Numeric GitHub repository ID. Newer repositories put it in the OIDC sub claim. Find it with: gh api repos/<owner>/<name> --jq .id"
+  type        = string
+  default     = null
+}
+
 variable "github_branch" {
   description = "Branch allowed to deploy"
   type        = string

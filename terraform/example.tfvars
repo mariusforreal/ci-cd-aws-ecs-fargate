@@ -3,5 +3,11 @@ aws_profile = "devsecops" # your local AWS CLI profile (an SSO profile is recomm
 region      = "us-east-2"
 github_repo = "mariusforreal/ci-cd-aws-ecs-fargate"
 
+# Newer GitHub repositories put numeric IDs in the OIDC sub claim. Look yours up with:
+#   gh api users/<owner> --jq .id
+#   gh api repos/<owner>/<name> --jq .id
+# github_owner_id = "<owner id>"
+# github_repo_id  = "<repo id>"
+
 # Set to false if this AWS account already has the GitHub OIDC provider
 # create_github_oidc_provider = false

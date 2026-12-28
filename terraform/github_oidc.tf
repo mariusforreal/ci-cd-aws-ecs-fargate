@@ -13,6 +13,17 @@ data "aws_iam_openid_connect_provider" "github" {
 
 locals {
   github_oidc_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+
+  github_owner = split("/", var.github_repo)[0]
+  github_name  = split("/", var.github_repo)[1]
+
+  # Newer GitHub repositories use "repo:<owner>@<owner_id>/<name>@<repo_id>" in the OIDC sub claim.
+  # Older ones use "repo:<owner>/<name>". Set both IDs to use the newer, hijack-resistant format.
+  github_sub_prefix = (
+    var.github_owner_id != null && var.github_repo_id != null
+    ? "repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repo_id}"
+    : "repo:${var.github_repo}"
+  )
 }
 
 data "aws_iam_policy_document" "github_assume" {
@@ -34,7 +45,7 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/${var.github_branch}"]
+      values   = ["${local.github_sub_prefix}:ref:refs/heads/${var.github_branch}"]
     }
   }
 }
@@ -42,6 +53,13 @@ data "aws_iam_policy_document" "github_assume" {
 resource "aws_iam_role" "github_deploy" {
   name               = "${var.name}-github-deploy"
   assume_role_policy = data.aws_iam_policy_document.github_assume.json
+
+  lifecycle {
+    precondition {
+      condition     = (var.github_owner_id == null) == (var.github_repo_id == null)
+      error_message = "Set both github_owner_id and github_repo_id, or neither."
+    }
+  }
 }
 
 data "aws_iam_policy_document" "github_deploy" {
