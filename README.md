@@ -1,28 +1,40 @@
-# CI/CD on AWS: Node.js, Docker, ECS Fargate, Terraform and GitHub Actions
+# Cloud Drift & Compliance Auditor on AWS: Node.js, ECS Fargate, Terraform and GitHub Actions
 
 [![CI/CD](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/deploy.yml/badge.svg)](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/deploy.yml)
 [![Terraform checks](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/terraform.yml/badge.svg)](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/terraform.yml)
 [![CodeQL](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/codeql.yml/badge.svg)](https://github.com/mariusforreal/ci-cd-aws-ecs-fargate/actions/workflows/codeql.yml)
 
-> **This project is an improved version of
+> **This project is a refactored, more robust version of
 > [mariusforreal/ci-cd-demo-project](https://github.com/mariusforreal/ci-cd-demo-project).**
-> The original used a self-managed Jenkins server and a single EC2 instance. This version keeps the same small
-> Node.js app but replaces the hosting and pipeline with managed, reproducible and more secure AWS tooling.
+> The original was a single-page Node.js demo served from one EC2 instance, built and deployed by a
+> self-managed Jenkins server. This version keeps the same project, port and `/health` route, but changes both
+> halves of it:
+>
+> 1. **The application was rebuilt.** The static page became a modular, tested Node.js service (AWS SDK v3)
+>    that audits an AWS account for configuration drift, maps findings to CIS, NIST 800-53 and SOC 2 controls,
+>    alerts on new problems and serves a dashboard and API.
+> 2. **The hosting and pipeline were replaced** with managed, reproducible and more secure AWS tooling.
+>
 > The original repository is left unchanged for reference.
 
 ## What changed from the original
 
 | Area | Original | This version |
 |---|---|---|
+| Application | One static HTML page served by Express | A modular compliance auditor: pluggable rules (S3, security groups, IAM), a scheduler, an event webhook, Slack/Teams alerts, opt-in remediation, a dashboard and a JSON API |
+| Structure | A single `app.js` | `src/` modules (config, rules, scanner, actions, routes) with dependencies injected, so each part is testable on its own |
+| Resilience | None | Input validation that fails fast, a failed check reported as `ERROR` rather than a pass, per-rule failure isolation, one scan at a time, rate limiting and graceful shutdown |
+| Observability | `console.log` | Structured JSON logs (pino) with secret redaction, ready for CloudWatch Logs Insights |
 | Hosting | One EC2 instance running Docker | ECS Fargate behind an Application Load Balancer |
 | CI/CD | Jenkins installed by hand on EC2 | GitHub Actions |
 | AWS credentials | Whatever was on the server | GitHub OIDC with short-lived credentials, no stored keys |
 | Infrastructure | Clicked together in the console | Terraform |
 | Images | Built on the server, never versioned | Built in CI, tagged with the commit SHA, stored in ECR (immutable tags, scan on push) |
-| Container | `node:18` (end of life), runs as root, `npm install` | `node:22-alpine`, non-root user, `npm ci --omit=dev`, health check |
+| Container | `node:18` (end of life), runs as root, `npm install` | Multi-stage `node:22-alpine` build, non-root user, production dependencies only, no npm in the runtime image, health check |
 | Deploys | Old container stopped before the new one starts | Rolling deploy; a failed deploy rolls back automatically (circuit breaker) |
-| Tests | None | Node test runner in CI, deploy only runs if tests pass |
-| Security | Ports open to the world, `node_modules` committed | Only the load balancer can reach tasks; CodeQL, Trivy, `npm audit`, dependency review and Dependabot |
+| Tests | None | 49 tests with the AWS SDK mocked, run in CI; the deploy only runs if they pass |
+| Security | Ports open to the world, `node_modules` committed | Only the load balancer can reach tasks, and the load balancer only accepts listed IPs; a bearer-token API, secrets in SSM, a least-privilege task role; CodeQL, Trivy (blocks on fixable CRITICAL CVEs before the image is pushed), `npm audit`, dependency review and Dependabot |
+| HTTPS | None | Optional Cloudflare Tunnel sidecar, no inbound port or certificate on the load balancer |
 
 ## Cloud Drift & Compliance Auditor
 
