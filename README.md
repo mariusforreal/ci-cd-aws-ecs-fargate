@@ -26,6 +26,8 @@
 
 ## Cloud Drift & Compliance Auditor
 
+![Compliance Auditor dashboard showing a posture score and active drift findings](docs/images/dashboard.png)
+
 The app is a read-only auditor for the AWS account it runs in. It scans on a schedule and on demand,
 maps each finding to CIS AWS Foundations, NIST 800-53 and SOC 2 controls, alerts on new drift and can
 optionally fix one class of problem automatically.

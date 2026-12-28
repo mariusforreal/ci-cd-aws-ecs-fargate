@@ -15,9 +15,14 @@ PROFILE="${AWS_PROFILE:-devsecops}"
 REGION="${AWS_REGION:-us-east-2}"
 PREFIX="auditor-demo"
 ACCOUNT="$(aws sts get-caller-identity --profile "$PROFILE" --query Account --output text 2>/dev/null)"
-BUCKET="${PREFIX}-open-${ACCOUNT}"
-
 aws_() { aws --profile "$PROFILE" --region "$REGION" "$@"; }
+
+# The demo bucket is found by name prefix. Its name has a random suffix rather than the
+# account ID, so screenshots of the dashboard do not reveal the account.
+find_bucket() {
+  aws_ s3api list-buckets --query "Buckets[?starts_with(Name, '${PREFIX}-open-')].Name | [0]" \
+    --output text 2>/dev/null | sed 's/^None$//'
+}
 
 default_vpc() {
   aws_ ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text
@@ -60,9 +65,11 @@ up() {
   fi
 
   # S3 bucket with the Public Access Block removed
-  if aws_ s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+  BUCKET="$(find_bucket)"
+  if [ -n "$BUCKET" ]; then
     echo "exists: bucket $BUCKET"
   else
+    BUCKET="${PREFIX}-open-$(openssl rand -hex 4)"
     aws_ s3api create-bucket --bucket "$BUCKET" --create-bucket-configuration "LocationConstraint=$REGION" >/dev/null \
       && aws_ s3api put-bucket-tagging --bucket "$BUCKET" --tagging 'TagSet=[{Key=Purpose,Value=auditor-demo}]' \
       && echo "created bucket $BUCKET"
@@ -78,7 +85,8 @@ down() {
     id="$(sg_id "$name")"
     [ -n "$id" ] && aws_ ec2 delete-security-group --group-id "$id" && echo "deleted $name ($id)"
   done
-  if aws_ s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+  BUCKET="$(find_bucket)"
+  if [ -n "$BUCKET" ]; then
     aws_ s3api delete-bucket --bucket "$BUCKET" && echo "deleted bucket $BUCKET"
   fi
   echo "cleanup finished"
@@ -89,7 +97,7 @@ status() {
   aws_ ec2 describe-security-groups --filters "Name=tag:Purpose,Values=auditor-demo" \
     --query 'SecurityGroups[].[GroupId,GroupName]' --output text
   echo "bucket:"
-  aws_ s3api head-bucket --bucket "$BUCKET" 2>/dev/null && echo "$BUCKET"
+  find_bucket
   return 0
 }
 
