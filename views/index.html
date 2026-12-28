@@ -3,18 +3,55 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>CI/CD Demo App</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cloud Drift &amp; Compliance Auditor</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 
 <body>
-  <div class="container">
-    <h1>🚀 Welcome to My CI/CD Demo App!</h1>
-    <p>This Node.js app is deployed using GitHub Actions, Docker, and AWS ECS Fargate.</p>
-    <p>Changes made here and pushed to the GitHub repository are automatically tested, built and deployed by the
-      GitHub Actions pipeline.
-    </p>
-  </div>
+  <header class="topbar">
+    <h1>Cloud Drift &amp; Compliance Auditor</h1>
+    <div class="controls">
+      <input id="token" type="password" placeholder="API token" autocomplete="off" aria-label="API token" />
+      <button id="save-token" type="button" class="secondary">Save</button>
+      <button id="scan" type="button">Trigger Manual Scan</button>
+    </div>
+  </header>
+
+  <main>
+    <p id="status" class="status" role="status">Enter your API token to load findings.</p>
+
+    <section class="cards" aria-label="Compliance posture">
+      <div class="card"><span class="label">Compliance score</span><span id="score" class="big">-</span></div>
+      <div class="card"><span class="label">Passed</span><span id="passed" class="big">-</span></div>
+      <div class="card"><span class="label">Drift findings</span><span id="failed" class="big">-</span></div>
+      <div class="card"><span class="label">Checks that errored</span><span id="errors" class="big">-</span></div>
+    </section>
+
+    <section class="severity" aria-label="Findings by severity">
+      <span class="pill CRITICAL">Critical <b id="sev-CRITICAL">0</b></span>
+      <span class="pill HIGH">High <b id="sev-HIGH">0</b></span>
+      <span class="pill MEDIUM">Medium <b id="sev-MEDIUM">0</b></span>
+      <span class="pill LOW">Low <b id="sev-LOW">0</b></span>
+      <span id="last-scan" class="muted"></span>
+    </section>
+
+    <section aria-label="Active drift findings">
+      <h2>Active drift findings</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Severity</th><th>Rule</th><th>Resource</th><th>Region</th><th>Frameworks</th><th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="findings"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/dashboard.js"></script>
 </body>
 
 </html>

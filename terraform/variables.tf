@@ -49,6 +49,22 @@ variable "create_github_oidc_provider" {
   default     = true
 }
 
+variable "allowed_cidrs" {
+  description = "CIDR blocks allowed to reach the load balancer, e.g. [\"203.0.113.7/32\"]. Required: the dashboard and API expose account details and the site is HTTP-only, so do not leave it open."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.allowed_cidrs) > 0 && alltrue([for c in var.allowed_cidrs : can(cidrnetmask(c))])
+    error_message = "allowed_cidrs must contain at least one valid IPv4 CIDR."
+  }
+}
+
+variable "allow_remediation_permissions" {
+  description = "Grant the task role s3:PutEncryptionConfiguration so AUTO_REMEDIATE=true can work. Leave false for a read-only auditor."
+  type        = bool
+  default     = false
+}
+
 variable "container_port" {
   type    = number
   default = 3000

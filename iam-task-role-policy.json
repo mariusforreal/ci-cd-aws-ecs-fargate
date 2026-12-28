@@ -1,0 +1,43 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadS3Posture",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListAllMyBuckets",
+        "s3:GetBucketLocation",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketPublicAccessBlock"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadSecurityGroups",
+      "Effect": "Allow",
+      "Action": ["ec2:DescribeSecurityGroups"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadIamPolicies",
+      "Effect": "Allow",
+      "Action": ["iam:ListPolicies", "iam:GetPolicyVersion"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadIamCredentialReport",
+      "Effect": "Allow",
+      "Action": ["iam:GenerateCredentialReport", "iam:GetCredentialReport"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RemediateS3EncryptionOnlyWhenEnabled",
+      "Effect": "Allow",
+      "Action": ["s3:PutEncryptionConfiguration"],
+      "Resource": "arn:aws:s3:::*",
+      "Condition": {
+        "StringEquals": { "aws:RequestedRegion": "us-east-2" }
+      }
+    }
+  ]
+}

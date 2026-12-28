@@ -24,28 +24,169 @@
 | Tests | None | Node test runner in CI, deploy only runs if tests pass |
 | Security | Ports open to the world, `node_modules` committed | Only the load balancer can reach tasks; CodeQL, Trivy, `npm audit`, dependency review and Dependabot |
 
+## Cloud Drift & Compliance Auditor
+
+The app is a read-only auditor for the AWS account it runs in. It scans on a schedule and on demand,
+maps each finding to CIS AWS Foundations, NIST 800-53 and SOC 2 controls, alerts on new drift and can
+optionally fix one class of problem automatically.
+
+> **Control IDs are mappings, not certification.** The CIS IDs come from CIS AWS Foundations v3.0.0 and
+> may be numbered differently in the version your auditor uses. Verify them before using the output as evidence.
+
+| Rule | Checks | Severity |
+|---|---|---|
+| `S3-ENC-001` | Bucket has default encryption (SSE-S3 or KMS; `REQUIRE_KMS=true` demands KMS) | HIGH |
+| `S3-PAB-001` | All four Public Access Block settings are on | CRITICAL |
+| `SG-OPEN-001` | No `0.0.0.0/0` or `::/0` ingress on 22, 3389, 3306, 5432 | CRITICAL |
+| `IAM-ADMIN-001` | No customer-managed policy allows `*` on `*` | CRITICAL |
+| `IAM-MFA-001` | Every IAM user with a console password has MFA | HIGH |
+
+A check that cannot run (for example `AccessDenied`) produces a finding with status `ERROR`. It is never
+reported as a pass, and the compliance score ignores it. The score shows `n/a` if nothing was evaluated.
+
+### Finding format
+
+```json
+{
+  "ruleId": "SG-OPEN-001",
+  "complianceFramework": ["CIS-AWS-3.0:5.2", "NIST-800-53:SC-7", "SOC2:CC6.6"],
+  "severity": "CRITICAL",
+  "resourceId": "sg-0abc123",
+  "resourceType": "AWS::EC2::SecurityGroup",
+  "status": "FAIL",
+  "description": "Security group sg-0abc123 (web) allows ingress from 0.0.0.0/0 or ::/0 on 22/SSH.",
+  "remediationHint": "Restrict the source to known CIDRs ...",
+  "timestamp": "2026-12-28T10:00:00.000Z",
+  "region": "us-east-2",
+  "fingerprint": "9f2c1a7e4b3d8c55"
+}
+```
+
+`complianceFramework` is an array because one rule maps to several frameworks. `region` and `fingerprint`
+are additions: the fingerprint is stable per rule and resource, so alerts fire once rather than on every scan.
+
 ## Architecture
 
-```
-Developer ── push to main ──▶ GitHub Actions
-                                 │ 1. npm test
-                                 │ 2. assume AWS role via OIDC
-                                 │ 3. docker build, push image tagged with commit SHA ──▶ Amazon ECR
-                                 │ 4. register new task definition, update ECS service
-                                 ▼
-Internet ──▶ Application Load Balancer (HTTP :80) ──▶ ECS Fargate task (:3000)
-                  health check: /health               logs ──▶ CloudWatch Logs
+```mermaid
+flowchart LR
+  Dev[Developer] -- push to main --> GHA[GitHub Actions]
+  GHA -- 1. tests --> GHA
+  GHA -- 2. OIDC role --> AWS[(AWS account)]
+  GHA -- 3. build + Trivy gate + push --> ECR[Amazon ECR]
+  GHA -- 4. patched task definition --> ECS
+
+  User[Allowed IPs only] -- HTTP :80 --> ALB[Application Load Balancer]
+  ALB -- /health, dashboard, API --> ECS[ECS Fargate task :3000]
+  EB[EventBridge / CloudTrail events] -. HTTPS proxy needed .-> ALB
+
+  subgraph Task[Compliance Auditor]
+    direction TB
+    Sched[node-cron scheduler] --> Scan[Scanner]
+    Hook[POST /api/webhooks/eventbridge] --> Scan
+    Scan --> Rules[Rules: S3, security groups, IAM]
+    Rules --> Store[(In-memory findings store)]
+    Store --> Notify[Slack / Teams notifier]
+    Store --> Fix[Remediation, dry-run by default]
+    Store --> API[GET /api/findings + dashboard]
+  end
+
+  ECS --- Task
+  Rules -- read-only SDK v3 calls --> AWS
+  Fix -. only if AUTO_REMEDIATE=true .-> AWS
+  SSM[SSM Parameter Store] -- secrets at task start --> ECS
+  ECS -- JSON logs --> CW[CloudWatch Logs]
 ```
 
 ## Repository layout
 
 ```
-app.js                      Express app (/, /health), graceful shutdown
-test/                       Tests (node:test)
-Dockerfile                  Production image
-terraform/                  VPC, ALB, ECR, ECS, IAM and the GitHub OIDC role
-.github/workflows/          deploy, terraform, security and CodeQL pipelines
-.github/dependabot.yml      Weekly dependency updates
+app.js                          Composition root: wires dependencies, starts server and scheduler
+src/config.js                   Environment parsing and validation (fails fast)
+src/logger.js                   pino JSON logging with secret redaction
+src/createApp.js                Express factory, security headers, routing
+src/aws/clients.js              AWS SDK v3 clients with adaptive retries
+src/rules/                      One module per rule, plus finding.js and the registry in index.js
+src/scanner/                    scanner.js (runs rules), scheduler.js (cron), store.js (findings)
+src/webhooks/eventbridge.js     POST /api/webhooks/eventbridge
+src/actions/                    notifier.js (Slack/Teams), remediation.js (opt-in fixes)
+src/routes/                     health, findings API, bearer auth
+public/, views/                 Dashboard (static; data loads through the API)
+test/                           node:test suites with mocked AWS SDK responses
+ecs/container-config.json       Environment variables and SSM secret references for the task
+iam-task-role-policy.json       Least-privilege permissions for the ECS task role
+Dockerfile                      Multi-stage, non-root, production dependencies only
+terraform/                      VPC, ALB, ECR, ECS, IAM, GitHub OIDC role
+.github/workflows/              deploy, terraform, security and CodeQL pipelines
+```
+
+## Configuration
+
+All settings are environment variables. Invalid values stop the service at startup rather than being ignored.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | Listen port. Keep it at 3000, which the ALB target group uses |
+| `AWS_REGION` | `us-east-2` | Region for the SDK clients |
+| `SCAN_REGIONS` | `AWS_REGION` | Comma-separated regions for security group scans |
+| `SCAN_INTERVAL_CRON` | `0 * * * *` | Cron expression for full sweeps (hourly) |
+| `SCAN_ON_START` | `true` | Run a sweep after startup (findings are in memory) |
+| `SCHEDULER_ENABLED` | `true` | Set `false` to disable scheduled scans |
+| `AUTO_REMEDIATE` | `false` | `true` enables S3 default encryption on non-compliant buckets. Dry run otherwise |
+| `REQUIRE_KMS` | `false` | `true` flags buckets that use SSE-S3 instead of SSE-KMS |
+| `API_TOKEN` | none | Bearer token for `/api/findings` and `/api/scan`. If unset, both return 503 |
+| `WEBHOOK_SHARED_SECRET` | none | Value of the `X-Webhook-Secret` header. If unset, the webhook returns 503 |
+| `NOTIFY_WEBHOOK_URL` | none | Slack or Teams incoming webhook. Empty disables alerts |
+| `NOTIFY_FORMAT` | `slack` | `slack` or `teams` |
+| `NOTIFY_MIN_SEVERITY` | `HIGH` | Lowest severity to alert on |
+| `LOG_LEVEL` | `info` | pino log level |
+
+Non-secret values live in `ecs/container-config.json`. The three secrets are SSM SecureString parameters:
+
+```bash
+aws ssm put-parameter --profile <profile> --region us-east-2 --type SecureString \
+  --name /ci-cd-demo/api-token --value "$(openssl rand -hex 32)"
+aws ssm put-parameter --profile <profile> --region us-east-2 --type SecureString \
+  --name /ci-cd-demo/webhook-secret --value "$(openssl rand -hex 32)"
+aws ssm put-parameter --profile <profile> --region us-east-2 --type SecureString \
+  --name /ci-cd-demo/notify-webhook-url --value "https://hooks.slack.com/services/..."   # or a placeholder like "none"
+```
+
+Create all three **before** the first deploy of this version. If a parameter is missing, ECS cannot start
+the task, and the circuit breaker rolls the deployment back. Read the token back with
+`aws ssm get-parameter --with-decryption --name /ci-cd-demo/api-token` and paste it into the dashboard.
+
+## IAM setup
+
+- **Task role** (`<name>-task`): `iam-task-role-policy.json`, read-only calls for the rules. Terraform attaches it.
+  The write statement (`s3:PutEncryptionConfiguration`) is included only if you set
+  `allow_remediation_permissions = true` in `terraform.tfvars`.
+- **Execution role** (`<name>-execution`): pulls the image, writes logs and reads `/<name>/*` SSM parameters.
+- **Deploy role**: unchanged, assumed by GitHub Actions through OIDC.
+- **Organization policies** can still block calls. A blocked check shows up as `ERROR`, never as a pass.
+
+## Add a compliance rule
+
+1. Create `src/rules/myRule.js` exporting `id`, `description`, `frameworks`, `triggers` and `run(ctx, target)`.
+   `ctx` is `{ clients, config, region }`. `target` is `{ resourceIds }` for event-driven runs, otherwise undefined.
+2. Return findings built with `createFinding()` from `src/rules/finding.js`. Return an `ERROR` finding (see
+   `errorFinding` in `src/rules/util.js`) when AWS denies a call, never an empty list.
+3. Set `global: true` if the API is not regional (IAM, S3 `ListBuckets`).
+4. Register it in `src/rules/index.js`.
+5. Add the read permissions to `iam-task-role-policy.json`.
+6. Add a test in `test/` that mocks the SDK with `aws-sdk-client-mock`.
+
+## Event-driven checks
+
+`POST /api/webhooks/eventbridge` takes a CloudTrail event delivered through EventBridge, with the secret in
+the `X-Webhook-Secret` header. It runs only the rules whose `triggers` include `detail.eventName`.
+
+> **Limitation:** EventBridge API destinations require HTTPS, and this service is HTTP-only. Live delivery needs
+> a domain, an ACM certificate and an HTTPS listener first. Until then the endpoint is usable manually.
+
+```bash
+curl -X POST http://<alb>/api/webhooks/eventbridge -H "X-Webhook-Secret: <secret>" \
+  -H "content-type: application/json" \
+  -d '{"region":"us-east-2","detail":{"eventName":"PutBucketEncryption","requestParameters":{"bucketName":"my-bucket"}}}'
 ```
 
 ## Run locally
@@ -53,8 +194,10 @@ terraform/                  VPC, ALB, ECR, ECS, IAM and the GitHub OIDC role
 ```bash
 npm ci
 npm test
-npm start                    # http://localhost:3000, health check at /health
+SCHEDULER_ENABLED=false API_TOKEN=dev npm start   # http://localhost:3000, health check at /health
 ```
+
+Local runs use your default AWS credentials and need the read permissions above to produce findings.
 
 Or with Docker:
 
@@ -81,7 +224,7 @@ aws sts get-caller-identity --profile <your-profile>    # confirm you are in the
 
 ```bash
 cd terraform
-cp example.tfvars terraform.tfvars      # then edit: aws_profile, region, github_repo
+cp example.tfvars terraform.tfvars      # then edit: aws_profile, region, github_repo, allowed_cidrs
 terraform init
 terraform plan -out=tfplan              # review this carefully
 terraform apply tfplan
@@ -133,6 +276,11 @@ cd terraform && terraform destroy
 
 ## Known limitations
 
+- **Findings are in memory.** They are lost on restart or deploy, so a scan runs at startup. `desired_count` must stay 1 because the scheduler runs inside the process.
+- **One account.** This is not a multi-account organization auditor.
+- **Access is limited by IP, over HTTP.** The ALB only accepts `allowed_cidrs`, because the bearer token is sent in clear text until HTTPS is added.
+- **S3 encryption is on by default.** Since January 2023 every bucket is encrypted with SSE-S3, so `S3-ENC-001` fires mainly with `REQUIRE_KMS=true`.
+- **The IAM credential report** is cached by AWS for up to 4 hours, so MFA changes can appear late.
 - **HTTP only.** Add a domain, an ACM certificate and an HTTPS listener before using this for anything real.
 - **Local Terraform state.** Move it to an S3 backend with locking for team use.
 - **Public subnets without a NAT gateway.** This keeps the demo cheap. Tasks have public IPs but are reachable only through the load balancer. Use private subnets with NAT or VPC endpoints for stricter setups.
