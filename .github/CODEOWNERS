@@ -1,0 +1,4 @@
+# Everything needs review from the owner. Infrastructure and pipeline files are called out explicitly.
+*                  @mariusforreal
+/terraform/        @mariusforreal
+/.github/          @mariusforreal
